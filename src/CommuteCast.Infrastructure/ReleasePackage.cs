@@ -60,7 +60,14 @@ public static class ReleasePackage
         if (files.Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Count || !Required.All(files.Contains)) throw new IOException("Required application/runtime/service/notices files are missing or ambiguous.");
         return files.Order(StringComparer.Ordinal).ToArray();
     }
-    private static string Build(string root, string relative) => FileVersionInfo.GetVersionInfo(Resolve(root, relative)).ProductVersion ?? "unavailable";
+    private static string Build(string root, string relative)
+    {
+        var path = Resolve(root, relative);
+        // Version-resource APIs need an extended path for deeply nested update staging folders.
+        if (OperatingSystem.IsWindows() && !path.StartsWith(@"\\?\", StringComparison.Ordinal))
+            path = path.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
+        return FileVersionInfo.GetVersionInfo(path).ProductVersion ?? "unavailable";
+    }
     internal static string Identity(ReleaseManifest manifest) => Job.Hash(JsonSerializer.Serialize(new
     {
         manifest.AppVersion, manifest.DesktopBuild, manifest.MaintenanceBuild, manifest.BundledRuntime, manifest.Target,
@@ -113,7 +120,7 @@ public static class ReleasePackage
                 throw new IOException("A release file is missing or changed. Obtain a complete verified package before updating.");
         }
         if (Build(root, "app/CommuteCast.Desktop.exe") != manifest.DesktopBuild || Build(root, "app/CommuteCast.Maintenance.exe") != manifest.MaintenanceBuild || Build(root, "app/coreclr.dll") != manifest.BundledRuntime)
-            throw new IOException("The binary build inventory differs from its declaration.");
+            throw new IOException($"The binary build inventory differs from its declaration. Desktop {Build(root, "app/CommuteCast.Desktop.exe")} / {manifest.DesktopBuild}; maintenance {Build(root, "app/CommuteCast.Maintenance.exe")} / {manifest.MaintenanceBuild}; runtime {Build(root, "app/coreclr.dll")} / {manifest.BundledRuntime}.");
         foreach (var entry in new[] { "app/CommuteCast.Setup.exe", InstalledLauncher.PackageFile })
             if (actual.Contains(entry) && Build(root, entry) != manifest.DesktopBuild) throw new IOException("A deployment entry point differs from the desktop build.");
         return manifest;

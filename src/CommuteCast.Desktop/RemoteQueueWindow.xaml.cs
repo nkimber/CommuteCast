@@ -228,7 +228,7 @@ public partial class RemoteQueueWindow : Window
     private sealed class WorkerChoice(RemoteWorkerStatus worker, DateTimeOffset now)
     {
         public string Id => worker.WorkerId;
-        public string Name => worker.Name;
+        public string Name => worker.Name + (worker.AppVersion is null ? "" : " (v" + worker.AppVersion + ")");
         public RemoteWorkerState State => worker.StateAt(now);
         public string Label => $"{Name} · {(SupportsConsent ? StateName(State) : "Update required")} · checked in {worker.UpdatedUtc.ToLocalTime():g}";
         private bool SupportsConsent => worker.RequestVersion >= RemoteRequest.CurrentVersion;

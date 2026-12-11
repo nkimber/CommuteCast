@@ -980,6 +980,19 @@ public sealed partial class MainViewModel : Observable, IAsyncDisposable
         await File.WriteAllTextAsync(dialog.FileName, package, shutdown.Token);
         StatusMessage = "Redacted diagnostics exported. No source, script, title, audio, or corporate path is included.";
     }
+    internal async Task PrepareUpdateAsync()
+    {
+        var wasPaused = queue.Paused;
+        await operations.StopAsync();
+        await queue.DrainAsync();
+        await StopRemoteWorkerAsync();
+        await DisposeAsync();
+        // Disposal persists the temporary drain pause. Restore the user's dispatch preference.
+        var saved = await Workspace.LoadSettingsAsync();
+        saved.QueuePaused = wasPaused;
+        await Workspace.SaveSettingsAsync(saved);
+    }
+
     public void ValidateForMaintenance() => ValidateRetention();
     public ValueTask DisposeAsync() => new(disposal ??= DisposeCoreAsync());
     private async Task DisposeCoreAsync()

@@ -225,6 +225,18 @@ public sealed partial class QueueCoordinator(Workspace workspace, IJobStore stor
         finally { dispatchGate.Release(); }
         Notify();
     }
+    public async Task DrainAsync()
+    {
+        Task? active;
+        await dispatchGate.WaitAsync();
+        try
+        {
+            lock (sync) { Paused = true; active = activeFinished?.Task; }
+        }
+        finally { dispatchGate.Release(); }
+        if (active is not null) await active;
+    }
+
     private async Task WorkLoopAsync()
     {
         while (!lifetime.IsCancellationRequested)

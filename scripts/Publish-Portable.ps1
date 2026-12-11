@@ -36,6 +36,8 @@ foreach ($dictationFile in @('app.py', 'Dockerfile', 'requirements.txt', 'requir
 }
 Copy-Item -LiteralPath (Join-Path $projectRoot 'documents\Acceptance.md') -Destination (Join-Path $release 'documents')
 Copy-Item -LiteralPath (Join-Path $projectRoot 'documents\Implementation-Decisions.md'), (Join-Path $projectRoot 'documents\Verification-Matrix.md') -Destination (Join-Path $release 'documents')
+Copy-Item -LiteralPath (Join-Path $projectRoot 'documents/Automatic-Updates.md') -Destination (Join-Path $release 'documents')
+Copy-Item -LiteralPath (Join-Path $projectRoot 'scripts/Enable-AutomaticUpdates.ps1') -Destination (Join-Path $release 'scripts')
 & (Join-Path $application 'CommuteCast.Maintenance.exe') seal-package --package $release
 if ($LASTEXITCODE -ne 0) { throw 'Release inventory or integrity verification failed.' }
 Compress-Archive -Path (Join-Path $release '*') -DestinationPath (Join-Path $releaseRoot 'CommuteCast-win-x64.zip') -Force

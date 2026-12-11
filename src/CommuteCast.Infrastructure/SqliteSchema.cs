@@ -13,7 +13,7 @@ public static class SqliteSchema
     // Version 6 fences local voice recipes and speaker pronunciation overrides from older runtimes.
     public const int CurrentVersion = 6;
     public const int ApplicationId = 0x434D4354;
-    public const string AppVersion = "0.1.0";
+    public static string AppVersion => typeof(SqliteSchema).Assembly.GetName().Version!.ToString(3);
     public static string ConnectionString(string path, SqliteOpenMode mode = SqliteOpenMode.ReadWriteCreate) =>
         new SqliteConnectionStringBuilder { DataSource = path, Mode = mode, Pooling = false, DefaultTimeout = 5 }.ToString();
 

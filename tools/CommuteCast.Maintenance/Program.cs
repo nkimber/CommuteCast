@@ -14,6 +14,7 @@ static int Run(string[] arguments)
         Console.WriteLine("CommuteCast local maintenance 0.1.0\nClose CommuteCast before backup, restore or recovery.\n\nbackup [--root <private workspace>]\nvalidate-backup --backup <completed backup folder>\nrestore --backup <completed backup folder> --confirm-replace-local-data [--root <private workspace>]\nrecover [--root <private workspace>]\nseal-package --package <complete portable folder>\nverify-package --package <complete portable folder>\n\nPackage sealing is an explicit build action. Verification checks inventory/integrity, not publisher trust or corporate signing approval.\nBackups contain private source, draft, settings and job audio. They stay under the private workspace/backups folder. Restore retains previous local state and never modifies exported MP3s or Docker artifacts. Historical backups/recovery copies and provisioning models are excluded from a current-state backup.");
         Console.WriteLine("\nRead-only setup: check-setup [--root <private workspace>]\n\nInstallation commands (close the app first):\ninstall --package <complete portable folder> [--install-root <local folder>]\ninspect-install [--install-root <local folder>]\nlaunch-installed [--install-root <local folder>]\nrollback --confirm-replace-local-data [--install-root <local folder>]\nuninstall --confirm-uninstall [--local-data retain|remove] [--confirm-remove-local-data] [--install-root <local folder>]\nrecover-install [--install-root <local folder>]\n\nDefault binaries: %LOCALAPPDATA%\\Programs\\CommuteCast. Private data is bound to the installation and stays separate. --root is an explicit isolated-workspace override for installation testing. Uninstall preserves exports, Docker and provisioning models; unknown root files remain for inspection.");
         Console.WriteLine("\nSetup distribution cleanup:\nreview-setup-cache [--install-root <local folder>]\nclean-setup-cache --review-fingerprint <hash from review> --confirm-remove-setup-copies [--install-root <local folder>]\n\nThe active recovery kit, running sources and unrecognized entries are kept. After uninstall, run cleanup from a separate portable tool to reclaim all unused setup copies. Coordination ownership/use records remain; private narration, exports and installed releases are separate.");
+        Console.WriteLine("\nRelease publishing: publish-update <zip> <feed folder> <private PEM key>");
         Console.WriteLine("\nRead-only remote queue: inspect-remote --folder <local shared folder> [--job <job ID>]");
         return 0;
     }
@@ -28,6 +29,54 @@ static int Run(string[] arguments)
             var report = folder.InspectAsync(arguments.ElementAtOrDefault(4)).GetAwaiter().GetResult();
             var json = new JsonSerializerOptions { WriteIndented = true, Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
             Console.WriteLine(JsonSerializer.Serialize(report, json));
+            return 0;
+        }
+        if (arguments[0] == "publish-update")
+        {
+            if (arguments.Length != 4) throw new ArgumentException("publish-update <zip> <feed folder> <private PEM key>");
+            ApplicationUpdates.PublishAsync(arguments[1], arguments[2], arguments[3]).GetAwaiter().GetResult();
+            return 0;
+        }
+        if (arguments[0] == "apply-update")
+        {
+            if (arguments.Length != 4) throw new ArgumentException("apply-update <parent PID> <package> <installation>");
+            try
+            {
+                using var parent = System.Diagnostics.Process.GetProcessById(int.Parse(arguments[1]));
+                if (!parent.WaitForExit(120000)) throw new IOException("Application did not exit. Update deferred.");
+            }
+            catch (ArgumentException) { }
+            using var updateUse = new FileStream(Path.Combine(Directory.GetParent(arguments[2])!.FullName, "in-use"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            int result;
+            try { result = RunInstallation(new[] { "install", "--package", arguments[2], "--install-root", arguments[3] }, null); }
+            catch (Exception error)
+            {
+                AppLogging.Failure("AutomaticUpdateInstall", error);
+                return RunInstallation(new[] { "launch-installed", "--install-root", arguments[3] }, null);
+            }
+            if (result != 0) return result;
+            var expected = ReleasePackage.ValidateAsync(arguments[2]).GetAwaiter().GetResult().AppVersion;
+            var updateWorkspace = new Installation(arguments[3]).ReadOwnerAsync().GetAwaiter().GetResult().WorkspaceRoot;
+            var started = DateTimeOffset.UtcNow;
+            var launched = RunInstallation(new[] { "launch-installed", "--install-root", arguments[3] }, null);
+            if (launched != 0) return launched;
+            var healthy = false;
+            while (DateTimeOffset.UtcNow - started < TimeSpan.FromMinutes(2))
+            {
+                try
+                {
+                    using var health = JsonDocument.Parse(File.ReadAllText(Path.Combine(updateWorkspace, "update-health.json")));
+                    healthy = health.RootElement.GetProperty("Version").GetString() == expected &&
+                        health.RootElement.GetProperty("ReadyUtc").GetDateTimeOffset() >= started;
+                    if (healthy) break;
+                }
+                catch (IOException) { }
+                catch (JsonException) { }
+                Thread.Sleep(1000);
+            }
+            Workspace.AtomicWriteAsync(Path.Combine(updateWorkspace, "update-result.json"),
+                JsonSerializer.Serialize(new { Version = expected, Healthy = healthy, CheckedUtc = DateTimeOffset.UtcNow })).GetAwaiter().GetResult();
+            if (!healthy) throw new IOException("Updated application did not report ready. Inspect update-result.json and application logs.");
             return 0;
         }
         cachedUse = SetupCache.AcquireHostUseAsync(AppContext.BaseDirectory).GetAwaiter().GetResult();

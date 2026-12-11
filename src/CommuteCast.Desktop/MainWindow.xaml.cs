@@ -26,6 +26,7 @@ public partial class MainWindow : Window
         this.model = model;
         InitializeComponent();
         DataContext = model;
+        Title = "CommuteCast " + typeof(App).Assembly.GetName().Version!.ToString(3);
         model.PropertyChanged += NarrationChoicesChanged;
         model.NotificationOpened += OpenFromNotification;
         Closed += (_, _) => { model.PropertyChanged -= NarrationChoicesChanged; model.NotificationOpened -= OpenFromNotification; };
@@ -61,10 +62,63 @@ public partial class MainWindow : Window
         try { var key = HostedKeyInput.Password; HostedKeyInput.Clear(); await model.SaveHostedKeyAsync(key); }
         catch (Exception error) { MessageBox.Show(this, QueueCoordinator.FriendlyError(error), "Speech provider settings"); }
     }
+    private readonly System.Windows.Threading.DispatcherTimer updateTimer = new() { Interval = TimeSpan.FromMinutes(15) };
+    private bool checkingUpdate;
+    private async void CheckUpdate(object? sender, EventArgs e)
+    {
+        if (checkingUpdate || closing || OwnedWindows.Count > 0) return;
+        var root = Installation.FindRoot(AppContext.BaseDirectory);
+        if (root is null) return;
+        checkingUpdate = true;
+        try
+        {
+            var version = typeof(App).Assembly.GetName().Version!.ToString(3);
+            var package = await Task.Run(async () =>
+            {
+                ApplicationUpdates.CleanupDownloads(model.Workspace.Root);
+                return await ApplicationUpdates.StageAsync(model.Workspace.Root, version);
+            });
+            if (package is null || closing) return;
+            closing = true; IsEnabled = false;
+            Title = "CommuteCast — finishing work before updating";
+            await model.PrepareUpdateAsync();
+            await ApplicationUpdates.RecordAttemptAsync(package, model.Workspace.Root);
+            var start = new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(package, "app", "CommuteCast.Maintenance.exe"))
+                { UseShellExecute = false, CreateNoWindow = true };
+            foreach (var arg in new[] { "apply-update", Environment.ProcessId.ToString(), package, root })
+                start.ArgumentList.Add(arg);
+            System.Diagnostics.Process.Start(start);
+            closed = true;
+            Close();
+        }
+        catch (Exception error)
+        {
+            AppLogging.Failure("AutomaticUpdate", error);
+            if (closing) { MessageBox.Show(this, "Update could not finish. Restart CommuteCast. " + QueueCoordinator.FriendlyError(error), "CommuteCast update"); closed = true; Close(); }
+        }
+        finally { checkingUpdate = false; }
+    }
+
     private async void WindowLoaded(object sender, RoutedEventArgs e)
     {
         Serilog.Log.Information("Editor Loaded event started");
-        try { await model.InitializeAsync(); Serilog.Log.Information("Editor initialization completed"); }
+        try
+        {
+            await model.InitializeAsync();
+            Serilog.Log.Information("Editor initialization completed");
+            var health = new
+            {
+                Version = typeof(App).Assembly.GetName().Version!.ToString(3),
+                ReadyUtc = DateTimeOffset.UtcNow
+            };
+            await Workspace.AtomicWriteAsync(System.IO.Path.Combine(model.Workspace.Root, "update-health.json"),
+                System.Text.Json.JsonSerializer.Serialize(health));
+            await Task.Run(() => ApplicationUpdates.CleanupDownloads(model.Workspace.Root));
+            updateTimer.Tick += CheckUpdate;
+            updateTimer.Start();
+            Closed += (_, _) => updateTimer.Stop();
+            CheckUpdate(null, EventArgs.Empty);
+        }
         catch (Exception error) { AppLogging.Failure("MainWindow.xaml", error); if (!closing) MessageBox.Show(this, QueueCoordinator.FriendlyError(error), "CommuteCast"); }
     }
     private void SourceSelectionChanged(object sender, RoutedEventArgs e)

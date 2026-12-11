@@ -28,7 +28,7 @@ public sealed class RemoteQueueWorker(string workerId, string name, RemoteQueueF
 
     // The host can check in independently of a slow provider readiness check or an upload.
     public Task CheckInAsync(RemoteWorkerState state, IEnumerable<string> presets) => folder.WriteWorkerAsync(new(workerId, name,
-        clock.GetUtcNow(), state, presets.Distinct(StringComparer.OrdinalIgnoreCase).ToArray())
+        clock.GetUtcNow(), state, presets.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(), AppVersion: typeof(RemoteQueueWorker).Assembly.GetName().Version!.ToString(3))
     { RequestVersion = RemoteRequest.CurrentVersion });
 
     public async Task<bool> RetryAsync(string jobId, CancellationToken ct = default)

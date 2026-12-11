@@ -52,7 +52,7 @@ public sealed record RemoteQueueSettings(string Folder, bool EnableWorker, strin
     string[] FallbackPresets, bool AllowHosted = false);
 
 public sealed record RemoteWorkerStatus(string WorkerId, string Name, DateTimeOffset UpdatedUtc, RemoteWorkerState State,
-    string[] Presets, int Version = 1)
+    string[] Presets, int Version = 1, string? AppVersion = null)
 {
     public int RequestVersion { get; init; } = 1;
 
